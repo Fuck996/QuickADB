@@ -21,7 +21,7 @@ enum QuickADBApp {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSToolbarDelegate {
     private enum Toolbar {
         static let connect = NSToolbarItem.Identifier("connect")
         static let open = NSToolbarItem.Identifier("open")
@@ -136,6 +136,34 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDeleg
         workspace?.makeKeyAndOrderFront(nil)
     }
 
+    @objc private func showWorkspaceFromDrawer() {
+        drawer?.orderOut(nil)
+        showWorkspace()
+    }
+
+    @objc private func closeWindow() {
+        let window = NSApp.keyWindow ?? NSApp.mainWindow
+        if let sheet = workspace?.attachedSheet, window === sheet {
+            routes.sheet = nil
+        } else if popover.isShown && (window == nil || window === popover.contentViewController?.view.window) {
+            popover.performClose(nil)
+        } else {
+            window?.performClose(nil)
+        }
+    }
+
+    @objc private func hideApplication() {
+        popover.performClose(nil)
+        NSApp.hide(nil)
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(closeWindow) {
+            return popover.isShown || NSApp.keyWindow != nil || NSApp.mainWindow != nil
+        }
+        return true
+    }
+
     @objc private func showSettings() {
         guard let model else { return }
         popover.performClose(nil)
@@ -160,11 +188,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDeleg
     private func content(_ model: BackendModel, drawer: Bool) -> Workspace {
         Workspace(
             model: model, routes: drawer ? drawerRoutes : routes, drawer: drawer,
-            openWindow: { [weak self] in self?.showWorkspace() },
+            openWindow: { [weak self] in self?.showWorkspaceFromDrawer() },
             togglePin: { [weak self] in self?.togglePin() },
             openSettings: { [weak self] in self?.showSettings() },
             drawerSheet: drawer ? { [weak self] sheet in
-                self?.showWorkspace()
+                self?.showWorkspaceFromDrawer()
                 self?.routes.sheet = sheet
             } : nil
         )
@@ -179,10 +207,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDeleg
             button.target = self
             button.action = #selector(handleStatusClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            statusMenu.addItem(withTitle: "打开主窗口", action: #selector(showWorkspace), keyEquivalent: "").target = self
+            statusMenu.addItem(withTitle: "打开主窗口", action: #selector(showWorkspaceFromDrawer), keyEquivalent: "").target = self
             statusMenu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: "").target = self
             statusMenu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
             statusMenu.addItem(.separator())
+            statusMenu.addItem(withTitle: "隐藏 QuickADB", action: #selector(hideApplication), keyEquivalent: "").target = self
             statusMenu.addItem(withTitle: "退出 QuickADB", action: #selector(NSApplication.terminate(_:)),
                                keyEquivalent: "").target = NSApp
         }
@@ -380,7 +409,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDeleg
         app.addItem(.separator())
         app.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
         app.addItem(.separator())
-        app.addItem(withTitle: "隐藏 QuickADB", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "隐藏 QuickADB", action: #selector(hideApplication), keyEquivalent: "h").target = self
         app.addItem(withTitle: "退出 QuickADB", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = NSMenu(title: "文件")
@@ -389,7 +418,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDeleg
         main.addItem(fileRoot)
         file.addItem(withTitle: "选择 APK…", action: #selector(openAPKs), keyEquivalent: "o").target = self
         file.addItem(withTitle: "连接设备…", action: #selector(connectDevice), keyEquivalent: "n").target = self
-        file.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        file.addItem(withTitle: "关闭窗口", action: #selector(closeWindow), keyEquivalent: "w").target = self
 
         let edit = NSMenu(title: "编辑")
         let editRoot = NSMenuItem()
